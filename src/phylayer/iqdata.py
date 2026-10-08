@@ -11,6 +11,8 @@ constellations. Classes: BPSK, QPSK, 8PSK, 16QAM, 64QAM.
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 
 from .channels import awgn, carrier_offset, multipath, rayleigh_taps
@@ -21,12 +23,18 @@ CLASSES = ("bpsk", "qpsk", "8psk", "16qam", "64qam")
 _ORDER = {"bpsk": 2, "qpsk": 4, "16qam": 16, "64qam": 64}
 
 
+@functools.lru_cache(maxsize=None)
+def _modem(order: int) -> Modem:
+    # Modem is stateless after construction; build once per order.
+    return Modem(order)
+
+
 def modulate_class(cls: str, n_syms: int, rng: np.random.Generator) -> np.ndarray:
     """Unit-average-energy symbol stream for one modulation class."""
     if cls == "8psk":
         k = rng.integers(0, 8, n_syms)
         return np.exp(1j * (np.pi / 4.0) * k)  # unit circle, 45 deg spacing
-    m = Modem(_ORDER[cls])
+    m = _modem(_ORDER[cls])
     return m.modulate(rng.integers(0, 2, n_syms * m.bits_per_symbol))
 
 
@@ -91,7 +99,9 @@ def generate_dataset(
     for ci, cls in enumerate(classes):
         for _ in range(n_per_class):
             s = float(r.uniform(lo, hi))
-            X[i] = iq_to_tensor(make_iq_sample(cls, n_samples, s, r))
+            x = make_iq_sample(cls, n_samples, s, r)
+            X[i, 0] = x.real  # write I/Q straight into the dataset (no temp stack)
+            X[i, 1] = x.imag
             y[i] = ci
             snrs[i] = s
             i += 1

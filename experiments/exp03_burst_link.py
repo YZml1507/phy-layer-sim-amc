@@ -37,8 +37,6 @@ def simulate(snr_db: float, order: int, coded: bool, seed: int):
     rx = rx_burst(y, tx, m, sps=SPS, decode=coded)
     if not coded:
         # hard decisions straight off the equalized constellation
-        rx_bits = m.demodulate(rx.eq_symbols)
-
         # uncoded path still goes through interleaver in tx; here compare the
         # raw payload bit errors directly
         rx_bits = m.demodulate(rx.eq_symbols)

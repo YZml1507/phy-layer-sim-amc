@@ -25,10 +25,12 @@ def awgn(x: np.ndarray, snr_db: float, rng: np.random.Generator | None = None) -
     rng = rng or np.random.default_rng()
     x = np.asarray(x)
     power = float(np.mean(np.abs(x) ** 2))
-    sigma2 = power / (10.0 ** (snr_db / 10.0))
-    noise = np.sqrt(sigma2 / 2.0) * (
-        rng.standard_normal(x.shape) + 1j * rng.standard_normal(x.shape)
-    )
+    scale = np.sqrt(power / (10.0 ** (snr_db / 10.0)) / 2.0)
+    # Fill one complex buffer in place (same RNG draw order: real, then imag).
+    noise = np.empty(x.shape, dtype=complex)
+    noise.real = rng.standard_normal(x.shape)
+    noise.imag = rng.standard_normal(x.shape)
+    noise *= scale
     return x + noise
 
 
