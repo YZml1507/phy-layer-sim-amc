@@ -14,6 +14,8 @@ def _conv_matrix(c: np.ndarray, n_cols: int) -> np.ndarray:
     """Toeplitz convolution matrix H: y = H @ x with H shape (n_rows, n_cols)."""
     c = np.asarray(c)
     n_rows = n_cols + c.size - 1
+    if c.size == 0:  # no taps -> all-zero operator (avoids indexing an empty c)
+        return np.zeros((n_rows, n_cols), dtype=complex)
     # H[i, j] = c[i - j] when 0 <= i - j < len(c), else 0
     i = np.arange(n_rows)[:, None]
     j = np.arange(n_cols)[None, :]

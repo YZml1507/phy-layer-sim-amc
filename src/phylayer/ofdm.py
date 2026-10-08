@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 
 @dataclass
@@ -119,16 +120,19 @@ def schmidl_cox(rx: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     """
     L = n // 2
     rx = np.asarray(rx)
-    d = np.arange(rx.size - n)
-    # Sliding-window sums via cumulative sums: O(N) instead of O(N * L).
+    d = np.arange(max(rx.size - n, 0))
+    if d.size == 0:
+        return np.empty(0), d
+    # Sliding-window sums of length L. Built as windowed sums, NOT running
+    # cumulative sums: a cumsum carries rounding error from loud samples into
+    # every later window, so quiet regions after a loud burst get wildly wrong
+    # (even negative) R and blow up M.
     # P(d) = sum_k conj(rx[d+k]) * rx[d+L+k]  (vdot conjugates the first arg)
     prod = np.conj(rx[:-L]) * rx[L:]
-    cp = np.concatenate([[0], np.cumsum(prod)])
-    P = cp[d + L] - cp[d]
+    P = sliding_window_view(prod, L).sum(axis=1)[: d.size]
     # R(d) = sum_k |rx[d+L+k]|^2 over k in [0, L)
     pw = np.abs(rx[L:]) ** 2
-    cpw = np.concatenate([[0.0], np.cumsum(pw)])
-    R = cpw[d + L] - cpw[d]
+    R = sliding_window_view(pw, L).sum(axis=1)[: d.size]
     M = np.abs(P) ** 2 / np.maximum(R, 1e-12) ** 2
     return M, d
 

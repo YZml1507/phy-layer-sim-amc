@@ -97,12 +97,14 @@ def viterbi_decode(obs: np.ndarray, soft: bool = False) -> np.ndarray:
     metric[0] = 0.0
     # survivors[t][s] = winning predecessor of state s at step t
     survivors = np.zeros((n_steps, _STATES), dtype=np.int64)
-    ar = _NS
+    prev0 = _PREV[:, 0]
+    prev1 = _PREV[:, 1]
     for t in range(n_steps):
         cand = metric[_PREV] + bm_all[t]  # (64, 2) add-compare-select
-        k = np.argmax(cand, axis=1)
-        metric = cand[ar, k]
-        survivors[t] = _PREV[ar, k]
+        # Strict '>' picks predecessor 0 on ties (same as argmax / ascending scan).
+        take1 = cand[:, 1] > cand[:, 0]
+        metric = np.where(take1, cand[:, 1], cand[:, 0])
+        survivors[t] = np.where(take1, prev1, prev0)
 
     # traceback from state 0 (zero-tail guarantees it); the input bit that
     # produced a state is its MSB (state = (b<<5) | (prev>>1))

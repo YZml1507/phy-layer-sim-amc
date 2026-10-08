@@ -173,6 +173,9 @@ def decision_directed_phase(
         def decide(z):
             return np.asarray(decide_fn(z)).ravel()[0]
 
+    # Output keeps the input's complex dtype (e.g. complex64); real input is
+    # promoted to complex128 instead of silently dropping the imaginary part.
+    out_dtype = syms.dtype if np.iscomplexobj(syms) else np.dtype(complex)
     n = syms.size
     out = np.empty(n, dtype=complex)
     track = np.empty(n)
@@ -184,4 +187,4 @@ def decision_directed_phase(
         phase += alpha * err
         out[i] = z
         track[i] = phase
-    return out, track
+    return out.astype(out_dtype, copy=False), track
