@@ -25,16 +25,18 @@ def conv_encode(bits: np.ndarray) -> np.ndarray:
     """
     bits = np.asarray(bits, dtype=np.int64).ravel()
     n = bits.size
-    out = np.empty(2 * (n + 6), dtype=np.int64)
-    reg = 0  # 7-bit shift register, bit0 = newest input
-    j = 0
-    for i in range(n + 6):
-        b = int(bits[i]) if i < n else 0
-        reg = ((b << 6) | (reg >> 1)) & 0x7F
-        out[j] = _parity(reg & _GENERATORS[0])
-        out[j + 1] = _parity(reg & _GENERATORS[1])
-        j += 2
-    return out
+    x = np.zeros(n + 6, dtype=np.int64)
+    x[:n] = bits
+    # Output at step i is the XOR of x[i-j] over the taps j where generator
+    # bit (6-j) is set (bit 6 of the register is the newest input).
+    out = np.empty((n + 6, 2), dtype=np.int64)
+    for c, g in enumerate(_GENERATORS):
+        acc = np.zeros(n + 6, dtype=np.int64)
+        for j in range(7):
+            if (g >> (6 - j)) & 1:
+                acc[j:] ^= x[: x.size - j]
+        out[:, c] = acc
+    return out.ravel()
 
 
 def _next_state(state: int, b: int) -> tuple[int, tuple[int, int]]:
@@ -49,8 +51,20 @@ def _next_state(state: int, b: int) -> tuple[int, tuple[int, int]]:
     return reg >> 1, (g1, g2)
 
 
-# Precompute trellis: for each (state, input) -> (next_state, (g1, g2))
-_TRELLIS = {(s, b): _next_state(s, b) for s in range(_STATES) for b in (0, 1)}
+# Trellis tables, indexed by next state ``ns``. The input bit that drives a
+# transition into ``ns`` is its MSB (ns >> 5), and the two predecessors of
+# ``ns`` are ((ns & 31) << 1) | k for k in {0, 1}. Predecessor k=0 is always
+# the smaller state, so argmax-ties resolve the same way as an ascending
+# state scan with a strict ">" comparison.
+_NS = np.arange(_STATES)
+_PREV = np.stack([((_NS & 31) << 1) | k for k in (0, 1)], axis=1)  # (64, 2)
+_PAIR_G = np.array(
+    [[_next_state(int(p), int(ns >> 5))[1] for p in row] for ns, row in zip(_NS, _PREV)]
+)  # (64, 2, 2): generator bits for (next state, predecessor k)
+_G1 = _PAIR_G[:, :, 0]
+_G2 = _PAIR_G[:, :, 1]
+_SGN1 = 1.0 - 2.0 * _G1  # soft branch-metric weights
+_SGN2 = 1.0 - 2.0 * _G2
 
 
 def viterbi_decode(obs: np.ndarray, soft: bool = False) -> np.ndarray:
@@ -68,33 +82,27 @@ def viterbi_decode(obs: np.ndarray, soft: bool = False) -> np.ndarray:
     n_steps = obs.size // 2
     n_data = n_steps - 6
 
-    NEG = -np.inf
-    metric = np.full(_STATES, NEG)
-    metric[0] = 0.0
-    # survivors[t][s] = previous state reaching s at step t+1
-    survivors = np.zeros((n_steps, _STATES), dtype=np.int8)
-
     pairs = obs.reshape(-1, 2)
+    if soft:
+        o1 = pairs[:, 0].astype(np.float64)[:, None, None]
+        o2 = pairs[:, 1].astype(np.float64)[:, None, None]
+        # branch metric = correlation with expected LLR polarity; all steps at once
+        bm_all = _SGN1 * o1 + _SGN2 * o2  # (T, 64, 2)
+    else:
+        o1 = pairs[:, 0].astype(np.int64)[:, None, None]
+        o2 = pairs[:, 1].astype(np.int64)[:, None, None]
+        bm_all = -((o1 ^ _G1) + (o2 ^ _G2)).astype(np.float64)  # -Hamming
+
+    metric = np.full(_STATES, -np.inf)
+    metric[0] = 0.0
+    # survivors[t][s] = winning predecessor of state s at step t
+    survivors = np.zeros((n_steps, _STATES), dtype=np.int64)
+    ar = _NS
     for t in range(n_steps):
-        o1, o2 = pairs[t]
-        new_metric = np.full(_STATES, NEG)
-        new_surv = np.zeros(_STATES, dtype=np.int8)
-        for s in range(_STATES):
-            if metric[s] == NEG:
-                continue
-            for b in (0, 1):
-                ns, (g1, g2) = _TRELLIS[(s, b)]
-                if soft:
-                    # branch metric = correlation with expected LLR polarity
-                    bm = (1 - 2 * g1) * o1 + (1 - 2 * g2) * o2
-                else:
-                    bm = -((int(o1) ^ g1) + (int(o2) ^ g2))  # -Hamming
-                cand = metric[s] + bm
-                if cand > new_metric[ns]:
-                    new_metric[ns] = cand
-                    new_surv[ns] = s
-        metric = new_metric
-        survivors[t] = new_surv
+        cand = metric[_PREV] + bm_all[t]  # (64, 2) add-compare-select
+        k = np.argmax(cand, axis=1)
+        metric = cand[ar, k]
+        survivors[t] = _PREV[ar, k]
 
     # traceback from state 0 (zero-tail guarantees it); the input bit that
     # produced a state is its MSB (state = (b<<5) | (prev>>1))
@@ -103,7 +111,7 @@ def viterbi_decode(obs: np.ndarray, soft: bool = False) -> np.ndarray:
     for t in range(n_steps - 1, -1, -1):
         if t < n_data:
             bits_out[t] = state >> 5
-        state = int(survivors[t][state])
+        state = int(survivors[t, state])
     return bits_out
 
 

@@ -14,10 +14,12 @@ def _conv_matrix(c: np.ndarray, n_cols: int) -> np.ndarray:
     """Toeplitz convolution matrix H: y = H @ x with H shape (n_rows, n_cols)."""
     c = np.asarray(c)
     n_rows = n_cols + c.size - 1
-    H = np.zeros((n_rows, n_cols), dtype=complex)
-    for j in range(n_cols):
-        H[j : j + c.size, j] = c
-    return H
+    # H[i, j] = c[i - j] when 0 <= i - j < len(c), else 0
+    i = np.arange(n_rows)[:, None]
+    j = np.arange(n_cols)[None, :]
+    k = i - j
+    valid = (k >= 0) & (k < c.size)
+    return np.where(valid, c[np.clip(k, 0, c.size - 1)], 0).astype(complex)
 
 
 def mmse_equalizer_taps(
@@ -34,22 +36,20 @@ def mmse_equalizer_taps(
     c = np.asarray(channel_taps)
     n_cols = eq_len
     H = _conv_matrix(c, n_cols)
-    R = H.conj().T @ H + noise_var * np.eye(n_cols)
     HH = H.conj().T
+    R = HH @ H + noise_var * np.eye(n_cols)
     n_rows = H.shape[0]
 
-    def _solve(d: int) -> tuple[np.ndarray, float]:
-        e_d = np.zeros(n_rows, dtype=complex)
-        e_d[d] = 1.0
-        w = np.linalg.solve(R, HH @ e_d)
-        resid = float(np.linalg.norm(H @ w - e_d) ** 2)
-        return w, resid
-
     if delay is None:
-        cand = [_solve(d) for d in range(n_rows)]
-        delay = int(min(range(n_rows), key=lambda d: cand[d][1]))
-        return cand[delay][0], delay
-    w, _ = _solve(delay)
+        # All candidate delays share the same R: one factorization with a
+        # multi-RHS solve gives every W[:, d] = R^{-1} H^H e_d at once.
+        W = np.linalg.solve(R, HH)  # (n_cols, n_rows)
+        resid = np.sum(np.abs(H @ W - np.eye(n_rows)) ** 2, axis=0)
+        delay = int(np.argmin(resid))  # first minimum, as before
+        return W[:, delay].copy(), delay
+    e_d = np.zeros(n_rows, dtype=complex)
+    e_d[delay] = 1.0
+    w = np.linalg.solve(R, HH @ e_d)
     return w, delay
 
 

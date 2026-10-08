@@ -74,18 +74,15 @@ def ofdm_modulate(syms: np.ndarray, cfg: OFDMConfig, rng: np.random.Generator,
     n_syms = int(np.ceil(syms.size / cfg.n_data))
     pad = n_syms * cfg.n_data - syms.size
     syms = np.concatenate([syms, np.zeros(pad, dtype=complex)])
-    grids = []
-    out = []
     if pilots is None:
         pilots = _pn_sequence(cfg.pilot_carriers.size, rng)
-    for i in range(n_syms):
-        X = np.zeros(cfg.n_fft, dtype=complex)
-        X[cfg.data_carriers] = syms[i * cfg.n_data : (i + 1) * cfg.n_data]
-        X[cfg.pilot_carriers] = pilots
-        x = np.fft.ifft(X) * np.sqrt(cfg.n_fft)
-        out.append(np.concatenate([x[-cfg.n_cp :], x]))
-        grids.append(X)
-    return np.concatenate(out), np.array(grids)
+    # Build all frequency grids at once, then do one batched IFFT.
+    grids = np.zeros((n_syms, cfg.n_fft), dtype=complex)
+    grids[:, cfg.data_carriers] = syms.reshape(n_syms, cfg.n_data)
+    grids[:, cfg.pilot_carriers] = pilots
+    x = np.fft.ifft(grids, axis=1) * np.sqrt(cfg.n_fft)
+    with_cp = np.concatenate([x[:, -cfg.n_cp :], x], axis=1)
+    return with_cp.ravel(), grids
 
 
 @dataclass
@@ -121,9 +118,17 @@ def schmidl_cox(rx: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     ``n/2``. Returns (M, dgrid).
     """
     L = n // 2
+    rx = np.asarray(rx)
     d = np.arange(rx.size - n)
-    P = np.array([np.vdot(rx[i : i + L], rx[i + L : i + n]) for i in d])
-    R = np.array([np.sum(np.abs(rx[i + L : i + n]) ** 2) for i in d])
+    # Sliding-window sums via cumulative sums: O(N) instead of O(N * L).
+    # P(d) = sum_k conj(rx[d+k]) * rx[d+L+k]  (vdot conjugates the first arg)
+    prod = np.conj(rx[:-L]) * rx[L:]
+    cp = np.concatenate([[0], np.cumsum(prod)])
+    P = cp[d + L] - cp[d]
+    # R(d) = sum_k |rx[d+L+k]|^2 over k in [0, L)
+    pw = np.abs(rx[L:]) ** 2
+    cpw = np.concatenate([[0.0], np.cumsum(pw)])
+    R = cpw[d + L] - cpw[d]
     M = np.abs(P) ** 2 / np.maximum(R, 1e-12) ** 2
     return M, d
 
@@ -184,21 +189,27 @@ def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx, modem,
     cir[cfg.n_cp:] = 0
     H_full = np.fft.fft(cir)
 
-    out = []
+    # Gather all data-symbol windows, then one batched FFT. Symbols that would
+    # overrun the buffer are dropped, as before (the loop used to break).
+    n_avail = 0
     for i in range(tx.n_ofdm_syms):
-        s0 = grid0 + (2 + i) * sym
-        if s0 + cfg.n_fft > rx.size:
+        if grid0 + (2 + i) * sym + cfg.n_fft > rx.size:
             break
-        Xd = np.fft.fft(rx[s0 : s0 + cfg.n_fft]) / np.sqrt(cfg.n_fft)
+        n_avail += 1
+    if n_avail:
+        starts = grid0 + (2 + np.arange(n_avail)) * sym
+        idx = starts[:, None] + np.arange(cfg.n_fft)[None, :]
+        Xd = np.fft.fft(rx[idx], axis=1) / np.sqrt(cfg.n_fft)
         # CPE via coherent combining: theta = angle(sum_p Xd*conj(pilot*H))
         # — pilots sitting in deep fades contribute ~|H|^2, not 1/|H|.
-        pilot_est = Xd[cfg.pilot_carriers] / tx.data_pilots
-        cpe = np.angle(
-            np.sum(pilot_est * np.conj(H_full[cfg.pilot_carriers]))
-        )
-        Xd *= np.exp(-1j * cpe)
-        out.append(Xd[cfg.data_carriers] / H_full[cfg.data_carriers])
-    eq_syms = np.concatenate(out)[: tx.payload_syms.size]
+        pilots_H = np.conj(H_full[cfg.pilot_carriers])
+        pilot_est = Xd[:, cfg.pilot_carriers] / tx.data_pilots
+        cpe = np.angle(np.sum(pilot_est * pilots_H, axis=1))
+        Xd = Xd * np.exp(-1j * cpe)[:, None]
+        eq_syms = (Xd[:, cfg.data_carriers] / H_full[cfg.data_carriers]).ravel()
+    else:
+        eq_syms = np.empty(0, dtype=complex)
+    eq_syms = eq_syms[: tx.payload_syms.size]
     return {
         "eq_syms": eq_syms,
         "H": H_full,

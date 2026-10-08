@@ -8,6 +8,8 @@ matched-filtered, correctly-sampled output reproduces the symbols unchanged
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 
 
@@ -26,24 +28,38 @@ def rrc_taps(beta: float, span: int, sps: int) -> np.ndarray:
         raise ValueError("beta must be in (0, 1]")
     if span % 2 == 0:
         raise ValueError("span must be odd")
+    # Taps are a pure function of (beta, span, sps); cache and hand out copies
+    # so callers may mutate the result safely.
+    return _rrc_cached(float(beta), int(span), int(sps)).copy()
+
+
+@functools.lru_cache(maxsize=64)
+def _rrc_cached(beta: float, span: int, sps: int) -> np.ndarray:
+    return _rrc_compute(beta, span, sps)
+
+
+def _rrc_compute(beta: float, span: int, sps: int) -> np.ndarray:
     # time axis in symbol periods, centered at 0
     t = (np.arange(span * sps) - (span * sps - 1) / 2) / sps
-    h = np.empty_like(t)
+    at = np.abs(t)
+    zero = at < 1e-12
     singular = abs(4.0 * beta) * 1e-9
-    for i, ti in enumerate(t):
-        if abs(ti) < 1e-12:
-            h[i] = 1.0 - beta + 4.0 * beta / np.pi
-        elif abs(abs(ti) - 1.0 / (4.0 * beta)) < singular:
-            h[i] = (beta / np.sqrt(2.0)) * (
-                (1.0 + 2.0 / np.pi) * np.sin(np.pi / (4.0 * beta))
-                + (1.0 - 2.0 / np.pi) * np.cos(np.pi / (4.0 * beta))
-            )
-        else:
-            num = np.sin(np.pi * ti * (1.0 - beta)) + 4.0 * beta * ti * np.cos(
-                np.pi * ti * (1.0 + beta)
-            )
-            den = np.pi * ti * (1.0 - (4.0 * beta * ti) ** 2)
-            h[i] = num / den
+    sing = (~zero) & (np.abs(at - 1.0 / (4.0 * beta)) < singular)
+    general = ~(zero | sing)
+    h = np.empty_like(t)
+    h[zero] = 1.0 - beta + 4.0 * beta / np.pi
+    h[sing] = (beta / np.sqrt(2.0)) * (
+        (1.0 + 2.0 / np.pi) * np.sin(np.pi / (4.0 * beta))
+        + (1.0 - 2.0 / np.pi) * np.cos(np.pi / (4.0 * beta))
+    )
+    tg = t[general]
+    # Evaluate the general branch only where it is valid (avoids 0/0 at the
+    # removed points).
+    num = np.sin(np.pi * tg * (1.0 - beta)) + 4.0 * beta * tg * np.cos(
+        np.pi * tg * (1.0 + beta)
+    )
+    den = np.pi * tg * (1.0 - (4.0 * beta * tg) ** 2)
+    h[general] = num / den
     return h / np.sqrt(np.sum(h**2))
 
 

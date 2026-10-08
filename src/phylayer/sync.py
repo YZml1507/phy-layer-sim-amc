@@ -8,6 +8,8 @@ everything passes the same RRC pulse shaping.
 
 from __future__ import annotations
 
+import cmath
+
 import numpy as np
 
 
@@ -161,13 +163,24 @@ def decision_directed_phase(
     (e.g. ``modem.nearest``). Returns ``(phase_corrected, phase_track)``.
     """
     syms = np.asarray(syms)
-    out = np.empty_like(syms)
+    # Feedback makes this inherently sequential, so keep the loop body in
+    # plain Python scalars. When the decision device is a Modem method, use
+    # its scalar fast path (identical decisions, no per-call numpy overhead).
+    owner = getattr(decide_fn, "__self__", None)
+    if owner is not None and getattr(decide_fn, "__name__", "") == "nearest" and hasattr(owner, "_nearest_scalar"):
+        decide = owner._nearest_scalar
+    else:
+        def decide(z):
+            return np.asarray(decide_fn(z)).ravel()[0]
+
+    n = syms.size
+    out = np.empty(n, dtype=complex)
+    track = np.empty(n)
     phase = 0.0
-    track = np.empty(syms.size)
-    for i, s in enumerate(syms):
-        z = s * np.exp(-1j * phase)
-        d = np.asarray(decide_fn(z)).ravel()[0]
-        err = np.angle(z * np.conj(d))  # residual phase of this symbol
+    for i, s in enumerate(syms.tolist()):
+        z = complex(s) * cmath.exp(-1j * phase)
+        d = complex(decide(z))
+        err = cmath.phase(z * d.conjugate())  # residual phase of this symbol
         phase += alpha * err
         out[i] = z
         track[i] = phase

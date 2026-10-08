@@ -49,6 +49,7 @@ class Modem:
         # PAM levels: -(m-1), -(m-3), ..., (m-1); Gray label index is the
         # natural index of the level, i.e. level = 2n - (m-1).
         self._levels = 2 * np.arange(self._m_pam) - (self._m_pam - 1)
+        self._levels_f = [float(v) for v in self._levels]  # scalar fast path
         # Normalize: E[|s|^2] = 1. For M>4 square QAM, E[I^2]=E[Q^2]=(m^2-1)/3.
         axis_energy = (self._m_pam**2 - 1) / 3.0
         self._scale = 1.0 / np.sqrt(2.0 * axis_energy) if order > 2 else 1.0
@@ -116,6 +117,28 @@ class Modem:
         i_idx = self._decide_axis(symbols.real)
         q_idx = self._decide_axis(symbols.imag)
         return (self._levels[i_idx] + 1j * self._levels[q_idx]) * self._scale
+
+    def _nearest_scalar(self, z: complex) -> complex:
+        """Scalar fast path of :meth:`nearest` for one symbol.
+
+        Same arithmetic and first-minimum tie-breaking as ``_decide_axis``,
+        but avoids per-call numpy overhead in sequential loops.
+        """
+        if self.order == 2:
+            return 1.0 if z.real > 0 else -1.0
+        re = self._nearest_level(z.real / self._scale)
+        im = self._nearest_level(z.imag / self._scale)
+        return complex(re * self._scale, im * self._scale)
+
+    def _nearest_level(self, v: float) -> float:
+        best = self._levels_f[0]
+        best_d = abs(v - best)
+        for lv in self._levels_f[1:]:
+            d = abs(v - lv)
+            if d < best_d:  # strict '<' keeps the first minimum, like argmin
+                best_d = d
+                best = lv
+        return best
 
     def demodulate_llr(self, symbols: np.ndarray, noise_var: float) -> np.ndarray:
         """Exact per-bit log-likelihood ratios (positive LLR => bit = 0).
