@@ -16,6 +16,22 @@ pytest -q                        # 跑测试(含与理论 BER 曲线的数值验
 python experiments/exp02_ber_awgn.py   # 生成 BER-SNR 曲线图
 ```
 
+## 结果复现
+
+所有实验脚本使用固定随机种子(`experiments/_common.py::rng`)，同一环境下
+两次运行输出逐像素一致。要精确复现 `docs/assets/` 中的结果图：
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-lock.txt   # 锁定版依赖(含 numpy/scipy/matplotlib 精确版本)
+pip install -e ".[dev]"
+cd experiments && python exp02_ber_awgn.py   # 其余 exp01~exp05 同理
+```
+
+`requirements-lock.txt` 由 `pip freeze` 生成，对应 CI 的 Python 3.11 环境。
+`pyproject.toml` 中的宽松版本约束(`numpy>=1.24` 等)仅用于库安装，复现
+论文/答辩用图请务必使用锁定文件。
+
 ## 目录结构
 
 ```
