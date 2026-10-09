@@ -6,7 +6,7 @@ kiwisolver==1.5.1
 matplotlib==3.11.2
 numpy==2.5.3
 packaging==26.3
--e git+https://github.com/YZml1507/phy-layer-sim-amc.git@8b94b3388f779b11dc43ba6189337f4966aaa3e1#egg=phylayer
+-e git+https://github.com/YZml1507/phy-layer-sim-amc.git@00d5e3684e9abb1b17294e75b5a41942010e399b#egg=phylayer
 pillow==12.3.0
 pluggy==1.6.0
 Pygments==2.21.0
@@ -16,3 +16,14 @@ python-dateutil==2.9.0.post0
 ruff==0.16.10
 scipy==1.18.1
 six==1.17.0
+
+# --- exp05 (AMC) : PyTorch is NOT pinned here -------------------------------
+# exp05_amc.py and phylayer.amc need torch, which is intentionally absent from
+# this lock so the physical-layer figures stay reproducible without a ~GB dep.
+# To run exp05 install a CPU build (CUDA wheels are large and not needed):
+#
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -e ".[dev,amc]"
+#
+# Torch is not version-locked; exp05 results may differ slightly across torch
+# versions/devices. The AMC test (tests/test_amc.py) is skipped if torch is missing.
