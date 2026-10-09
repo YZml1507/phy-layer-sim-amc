@@ -40,7 +40,7 @@ QPSK↔8PSK 都是恒模星座（星座点等模），16QAM↔64QAM 都是方形
 
 ```
 (2,1024) → Conv1d(2→64,k7)+BN+ReLU
-        → 4 × [MaxPool2 + ResBlock64 + ResBlock64]
+        → 4 × [MaxPool1d(2) + ResBlock64 + ResBlock64]
         → AdaptiveAvgPool → Linear(64→5)
 ```
 

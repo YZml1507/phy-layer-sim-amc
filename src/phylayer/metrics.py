@@ -1,6 +1,8 @@
-"""Link quality metrics: BER, SER, EVM."""
+"""Link quality metrics: BER, SER, EVM, plus numpy-only classification metrics."""
 
 from __future__ import annotations
+
+import itertools
 
 import numpy as np
 
@@ -32,3 +34,23 @@ def evm_db(rx_syms: np.ndarray, ref_syms: np.ndarray) -> float:
     num = np.mean(np.abs(err) ** 2)
     den = np.mean(np.abs(ref_syms) ** 2)
     return float(10.0 * np.log10(num / den))
+
+
+def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray,
+                     n_classes: int) -> np.ndarray:
+    cm = np.zeros((n_classes, n_classes), dtype=np.int64)
+    np.add.at(cm, (y_true, y_pred), 1)
+    return cm
+
+
+def accuracy_vs_snr(y_true: np.ndarray, y_pred: np.ndarray,
+                    snrs: np.ndarray, edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Bin samples by SNR edge array; return (centers, accuracy per bin)."""
+    centers, acc = [], []
+    for lo, hi in itertools.pairwise(edges):
+        sel = (snrs >= lo) & (snrs < hi)
+        if sel.sum() == 0:
+            continue
+        centers.append((lo + hi) / 2)
+        acc.append(float((y_pred[sel] == y_true[sel]).mean()))
+    return np.array(centers), np.array(acc)

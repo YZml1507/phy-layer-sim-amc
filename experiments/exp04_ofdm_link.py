@@ -25,7 +25,10 @@ SPS = 8
 SNRS = np.arange(4, 26, 3)
 N_BITS = 1200
 N_FRAMES = 12
-CFO = 3e-3  # cycles/sample
+# Waveform CFO in cycles/sample, applied identically to BOTH arms so the
+# comparison isolates the receiver architecture, not the impairment. (The SC
+# arm previously used CFO/SPS, i.e. 8x weaker, which confounded the result.)
+CFO = 3e-3
 
 
 def _sc_burst(snr_db, seed):
@@ -35,7 +38,7 @@ def _sc_burst(snr_db, seed):
     tx = tx_burst(bits, m, sps=SPS)
     taps = rayleigh_taps(5, decay_db=12, rng=r)
     y = multipath_symbol(tx.waveform, taps, SPS)
-    y = carrier_offset(y, CFO / SPS)
+    y = carrier_offset(y, CFO)  # same waveform CFO as the OFDM arm (cycles/sample)
     y = awgn(y, snr_for_waveform(snr_db, SPS), r)
     rx = rx_burst(y, tx, m, sps=SPS, decode=False)
     return ber(tx.coded_bits, m.demodulate(rx.eq_symbols))
