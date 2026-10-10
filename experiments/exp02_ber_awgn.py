@@ -9,7 +9,11 @@ from phylayer.modulation import Modem, ber
 
 EBN0 = np.arange(0, 18.01, 1.0)
 ORDERS = [2, 4, 16, 64]
-N_BITS = 400_000  # per point — enough to resolve ~1e-4
+# Bits per point = N_BITS * bits_per_symbol // 8, i.e. the *symbol* budget is
+# N_BITS // 8 (50k symbols per point). Actual bit counts per point:
+#   BPSK 50_000 | QPSK 100_000 | 16QAM 200_000 | 64QAM 300_000
+# (the //8 is kept so committed BER points stay unchanged.)
+N_BITS = 400_000
 
 
 def main():

@@ -7,11 +7,27 @@ GPU it's a warmup run.
 
 from __future__ import annotations
 
-import itertools
+import random
 
 import numpy as np
 import torch
 from torch import nn
+
+
+def set_seed(seed: int) -> None:
+    """Seed every RNG that influences AMC training: Python, NumPy, torch (CPU+CUDA).
+
+    Call before constructing the model (weight init) *and* before training
+    (batch shuffling is driven by a NumPy generator seeded from ``seed``).
+    cuDNN is put in deterministic mode so repeated runs on the same device
+    produce the same numbers.
+    """
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
 
 
 class ResBlock1D(nn.Module):
@@ -72,7 +88,8 @@ def train_model(
     seed: int = 0,
     device: str | None = None,
 ) -> list[float]:
-    """Returns per-epoch training loss."""
+    """Returns per-epoch training loss. Seeds torch/numpy/random with ``seed``."""
+    set_seed(seed)
     dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
     model.to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=lr)
@@ -104,23 +121,3 @@ def predict(model: AMCNet, X: np.ndarray, batch_size: int = 256,
         xb = torch.from_numpy(X[i : i + batch_size]).to(dev)
         out.append(model(xb).argmax(1).cpu().numpy())
     return np.concatenate(out)
-
-
-def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray,
-                     n_classes: int) -> np.ndarray:
-    cm = np.zeros((n_classes, n_classes), dtype=np.int64)
-    np.add.at(cm, (y_true, y_pred), 1)
-    return cm
-
-
-def accuracy_vs_snr(y_true: np.ndarray, y_pred: np.ndarray,
-                    snrs: np.ndarray, edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Bin samples by SNR edge array; return (centers, accuracy per bin)."""
-    centers, acc = [], []
-    for lo, hi in itertools.pairwise(edges):
-        sel = (snrs >= lo) & (snrs < hi)
-        if sel.sum() == 0:
-            continue
-        centers.append((lo + hi) / 2)
-        acc.append(float((y_pred[sel] == y_true[sel]).mean()))
-    return np.array(centers), np.array(acc)

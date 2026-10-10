@@ -14,7 +14,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install
-        run: pip install -e ".[dev]"
+        # amc extra pulls torch so tests/test_amc.py (torch-gated) actually runs.
+        # CPU wheel keeps the CI install small.
+        run: pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev,amc]"
       - name: Lint
         run: ruff check src tests experiments
       - name: Test

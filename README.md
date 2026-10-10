@@ -16,6 +16,34 @@ pytest -q                        # 跑测试(含与理论 BER 曲线的数值验
 python experiments/exp02_ber_awgn.py   # 生成 BER-SNR 曲线图
 ```
 
+## 结果复现
+
+所有实验脚本使用固定随机种子(`experiments/_common.py::rng`)，同一环境下
+两次运行输出逐像素一致。要精确复现 `docs/assets/` 中的结果图：
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-lock.txt   # 锁定版依赖(含 numpy/scipy/matplotlib 精确版本)
+pip install -e ".[dev]"
+cd experiments && python exp02_ber_awgn.py   # 其余 exp01~exp05 同理
+```
+
+`requirements-lock.txt` 由 `pip freeze` 生成，对应 CI 的 Python 3.11 环境。
+`pyproject.toml` 中的宽松版本约束(`numpy>=1.24` 等)仅用于库安装，复现
+论文/答辩用图请务必使用锁定文件。
+
+**exp05(AMC)需要 PyTorch,不在锁定文件中。** 锁定文件只覆盖物理层仿真(exp01~exp04)。
+要复现 exp05,另装 torch(CPU 版即可):
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install -e ".[dev,amc]"
+python experiments/exp05_amc.py
+```
+
+exp05 的 torch/numpy/python 随机种子由 `phylayer.amc.set_seed` 统一设定。
+不同 torch 版本、CPU/GPU 设备之间的浮点结果可能略有差异,因此 exp05 不保证像素级复现。
+
 ## 目录结构
 
 ```
@@ -38,7 +66,7 @@ experiments/       可复现实验脚本,结果图输出到 docs/assets/
 docs/              逐模块中文讲解文档(MkDocs Material)
   modules/         01-总览 ... 10-AMC
   interview/       面试追问手册 + 简历/PPT 素材
-tests/             与理论值对齐的数值验证测试(63 项: 57 Python + 6 JS 回归, JS 在 CI 用 node 实跑)
+tests/             与理论值对齐的数值验证测试(93 项: 87 Python + 6 JS 回归, JS 在 CI 用 node 实跑;torch 相关 3 项在无 torch 时跳过)
 notebooks/         Kaggle 一键训练 notebook(amc_kaggle.ipynb)
 ```
 

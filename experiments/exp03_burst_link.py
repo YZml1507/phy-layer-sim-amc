@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from _common import rng, save
 
-from phylayer.burst import rx_burst, tx_burst
+from phylayer.burst import BurstTx, rx_burst, tx_burst
 from phylayer.channels import (
     awgn,
     carrier_offset,
@@ -17,6 +17,8 @@ from phylayer.channels import (
     snr_for_waveform,
 )
 from phylayer.modulation import Modem, ber
+from phylayer.pulse_shaping import tx_rrc
+from phylayer.sync import make_preamble
 
 SPS = 8
 SNRS = np.arange(4, 22, 2)
@@ -25,24 +27,32 @@ N_FRAMES = 16  # Monte-Carlo frames per SNR point
 CFO = 8e-4  # cycles/sample
 
 
+def _uncoded_tx(bits: np.ndarray, m: Modem) -> BurstTx:
+    """Same frame/preamble/RRC chain as tx_burst, but the payload carries the
+    information bits directly (no conv code, no interleaver)."""
+    short, long_ = make_preamble(64, 64)
+    payload = m.modulate(bits)
+    waveform, h = tx_rrc(np.concatenate([short, long_, payload]), 0.35, 11, SPS)
+    return BurstTx(waveform, h, short, long_, payload, bits, 0)
+
+
 def simulate(snr_db: float, order: int, coded: bool, seed: int):
+    """BER is always measured against the same N_BITS information bits, so the
+    coded and uncoded arms differ only by the channel code."""
     r = rng(seed)
     m = Modem(order)
     bits = r.integers(0, 2, N_BITS)
-    tx = tx_burst(bits, m, sps=SPS)
+    tx = tx_burst(bits, m, sps=SPS) if coded else _uncoded_tx(bits, m)
     taps = rayleigh_taps(5, decay_db=12, rng=r)
     y = multipath_symbol(tx.waveform, taps, SPS)
     y = carrier_offset(y, CFO)
     y = awgn(y, snr_for_waveform(snr_db, SPS), r)
     rx = rx_burst(y, tx, m, sps=SPS, decode=coded)
-    if not coded:
-        # hard decisions straight off the equalized constellation
-        # uncoded path still goes through interleaver in tx; here compare the
-        # raw payload bit errors directly
-        rx_bits = m.demodulate(rx.eq_symbols)
-        err = ber(tx.coded_bits, rx_bits)
-    else:
+    if coded:
         err = ber(bits, rx.bits)
+    else:
+        # hard decisions off the equalized, phase-tracked constellation
+        err = ber(bits, m.demodulate(rx.eq_symbols))
     return err, rx
 
 

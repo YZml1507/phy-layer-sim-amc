@@ -169,12 +169,19 @@ syms = ofdm_rx(rx_wave)       # 前导匹配滤波+首径回扫 -> CFO -> derota
 `exp04_ofdm_link.py`：瑞利 9 抽头多径 + CFO $3\times10^{-3}$，无编码 QPSK。
 
 - 干净信道回环：误符号率 0；多径+CFO 无噪声：0。
-- BER 曲线见 `assets/ofdm_ber.png`：低 SNR 下 OFDM 反而优于单载波
-  （有限长 MMSE 均衡器在低 SNR 退化为匹配滤波，残留 ISI 不除；
-  OFDM 把 ISI 化成每个载波上的平坦衰落，逐个补偿）；高 SNR
-  下残留 ~1% 误码来自**深衰落载波上的迫零噪声放大**——这正是"OFDM
-  必须配信道编码+载波间交织"的理由（模块 04 的卷积码+交织恰好是解药，
-  WiFi 的 BCC 编码就是这么做的）。
+- BER 曲线见 `assets/ofdm_ber.png`。两臂使用**同一个**波形 CFO($3\times10^{-3}$ cyc/sample),
+  对比的是接收机架构而非不同的损伤。
+- **OFDM 在本实验所有 SNR(4–25 dB)下都可用**:BER 从 4 dB 的 ~0.16 下降到
+  22 dB 的 ~0.004;25 dB 反弹到 ~0.013(12 帧/点,该点未做更多帧复核,不解释为物理拐点)。
+  高 SNR 下残留误码来自**深衰落载波上的迫零噪声放大**——这正是
+  "OFDM 必须配信道编码+载波间交织"的理由(模块 04 的卷积码+交织就是解药)。
+- **单载波臂在此 CFO 下完全失效**(BER≈0.5,即随机猜测,全 SNR 范围)。原因是
+  Moose CFO 估计的无歧义范围 $|\varepsilon|<1/(2\cdot\mathrm{sps}\cdot L_{half})$
+  $=1/(2\cdot8\cdot32)\approx1.95\times10^{-3}$;实测在 8e-4 正常、1.5e-3 起崩溃,与该界吻合。
+  OFDM 的 S&C 度量对 3e-3 仍能正确估计(估计值 ≈0.00306)。
+- 因此**不能**再声称"低 SNR 下 OFDM 优于单载波、高 SNR 下单载波反超"——那是 CFO 不一致
+  造成的混淆。在匹配损伤下,本实验的结论是 OFDM 对该 CFO 鲁棒,单载波臂在超出其 Moose
+  范围后不可用。若要比较两者在相同 SNR 下的纯 AWGN+多径性能,应把 CFO 设为 0 重跑。
 
 ![OFDM vs 单载波 BER](../assets/ofdm_ber.png)
 ![S&C 度量 / 信道估计 / 均衡星座](../assets/ofdm_internals.png)

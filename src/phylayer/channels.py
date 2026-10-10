@@ -59,7 +59,7 @@ def rician_taps(
     k = 10.0 ** (k_factor_db / 10.0)
     scatter = rayleigh_taps(n_taps, decay_db, rng)
     total = np.sum(np.abs(scatter) ** 2)
-    scatter *= np.sqrt(total * 1.0 / (k + 1.0))
+    scatter *= np.sqrt(1.0 / (total * (k + 1.0)))
     scatter[0] += np.sqrt(k / (k + 1.0))
     return scatter
 

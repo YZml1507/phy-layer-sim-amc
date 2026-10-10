@@ -10,25 +10,28 @@ import matplotlib.pyplot as plt
 import numpy as np
 from _common import save
 
-from phylayer.amc import AMCNet, accuracy_vs_snr, confusion_matrix, predict, train_model
+from phylayer.amc import AMCNet, predict, set_seed, train_model
 from phylayer.iqdata import CLASSES, generate_dataset
+from phylayer.metrics import accuracy_vs_snr, confusion_matrix
 
 N_TRAIN = 800   # per class
 N_TEST = 150
 N_SAMPLES = 1024
 SNR_TRAIN = (-4.0, 24.0)
 EPOCHS = 18
+SEED = 0        # one seed drives torch init, numpy/python RNG, and batch shuffling
 
 
 def main():
     t0 = time.time()
+    set_seed(SEED)  # before model construction so weight init is reproducible
     Xtr, ytr, _ = generate_dataset(CLASSES, N_TRAIN, N_SAMPLES, SNR_TRAIN, seed=11)
     Xte, yte, ste = generate_dataset(CLASSES, N_TEST, N_SAMPLES, SNR_TRAIN, seed=99)
     print(f"dataset {Xtr.shape[0]} train / {Xte.shape[0]} test "
           f"({time.time() - t0:.0f}s)")
 
     model = AMCNet(n_classes=len(CLASSES))
-    losses = train_model(model, Xtr, ytr, epochs=EPOCHS)
+    losses = train_model(model, Xtr, ytr, epochs=EPOCHS, seed=SEED)
     print("loss curve:", np.round(losses, 3))
 
     pred = predict(model, Xte)

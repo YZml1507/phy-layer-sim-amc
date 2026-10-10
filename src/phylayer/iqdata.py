@@ -23,7 +23,7 @@ CLASSES = ("bpsk", "qpsk", "8psk", "16qam", "64qam")
 _ORDER = {"bpsk": 2, "qpsk": 4, "16qam": 16, "64qam": 64}
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _modem(order: int) -> Modem:
     # Modem is stateless after construction; build once per order.
     return Modem(order)

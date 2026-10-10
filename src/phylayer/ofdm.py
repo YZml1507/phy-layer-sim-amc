@@ -149,14 +149,16 @@ def estimate_cfo_from_halves(rx: np.ndarray, start: int, n: int, sps: int = 1) -
 def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx, modem,
             n_chan_taps: int = 16) -> dict:
     """Full OFDM receiver. Returns dict with bits-ready payload symbols,
-    channel estimate H, CFO, timing index."""
+    channel estimate H, CFO, and frame start index.
+
+    API change: the ``"metric"`` key (Schmidl-Cox plateau) was removed from
+    the return value because timing does not use it. Callers that need the
+    plateau should call ``schmidl_cox(rx_waveform, cfg.n_fft)`` directly."""
     cfg = tx.cfg
     rx_waveform = np.asarray(rx_waveform)
     # Timing: matched-filter against the KNOWN preamble waveform, then walk
     # back from the peak to the first-path arrival (threshold 0.3) — same
-    # trick as the single-carrier burst receiver. S&C plateau is still
-    # computed for the demo plots.
-    M, _ = schmidl_cox(rx_waveform, cfg.n_fft)
+    # trick as the single-carrier burst receiver.
     pre_wave = tx.preamble  # CP + body, known exactly
     c = np.abs(np.correlate(rx_waveform, pre_wave, mode="valid"))
     pk = int(np.argmax(c))
@@ -219,5 +221,4 @@ def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx, modem,
         "H": H_full,
         "cfo": cfo,
         "frame_start": pre_start,
-        "metric": M,
     }

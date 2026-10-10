@@ -53,6 +53,8 @@ class Modem:
         # Normalize: E[|s|^2] = 1. For M>4 square QAM, E[I^2]=E[Q^2]=(m^2-1)/3.
         axis_energy = (self._m_pam**2 - 1) / 3.0
         self._scale = 1.0 / np.sqrt(2.0 * axis_energy) if order > 2 else 1.0
+        # Per-width bit/level masks for LLR computation, cached once per modem.
+        self._llr_masks: dict[int, list[tuple[np.ndarray, np.ndarray]]] = {}
 
     # ------------------------------------------------------------------ #
     # modulation
@@ -156,25 +158,30 @@ class Modem:
         q_llr = self._axis_llr(symbols.imag, noise_var, half)
         return np.concatenate([i_llr, q_llr], axis=1).ravel()
 
+    def _llr_level_masks(self, width: int) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Boolean level masks (bit==0, bit==1) per bit position, cached per width."""
+        if width not in self._llr_masks:
+            gray = _gray_encode(np.arange(self._m_pam))
+            shifts = np.arange(width - 1, -1, -1)
+            bit_of_level = (gray[None, :] >> shifts[:, None]) & 1  # (width, m_pam)
+            self._llr_masks[width] = [
+                (bit_of_level[b] == 0, bit_of_level[b] == 1) for b in range(width)
+            ]
+        return self._llr_masks[width]
+
     def _axis_llr(self, x: np.ndarray, noise_var: float, width: int) -> np.ndarray:
         v = x / self._scale
         # distance^2 from v to each PAM level: (n, m_pam)
         d2 = (v[:, None] - self._levels[None, :]) ** 2
-        # per level, per bit-position: which levels carry bit==0
-        idx = np.arange(self._m_pam)
-        gray = _gray_encode(idx)
-        shifts = np.arange(width - 1, -1, -1)
-        bit_of_level = (gray[None, :] >> shifts[:, None]) & 1  # (width, m_pam)
         # d2 is measured in descaled (PAM-level) coordinates, where the
         # per-axis noise variance is noise_var/(2*scale^2); the LLR exponent
         # denominator is twice that: noise_var/scale^2.
         axis_var = noise_var / (self._scale ** 2)
         llr_cols = []
-        for b in range(width):
-            d2_0 = d2[:, bit_of_level[b] == 0]
-            d2_1 = d2[:, bit_of_level[b] == 1]
+        for m0, m1 in self._llr_level_masks(width):
             llr_cols.append(
-                logsumexp(-d2_0 / axis_var, axis=1) - logsumexp(-d2_1 / axis_var, axis=1)
+                logsumexp(-d2[:, m0] / axis_var, axis=1)
+                - logsumexp(-d2[:, m1] / axis_var, axis=1)
             )
         return np.stack(llr_cols, axis=1)
 

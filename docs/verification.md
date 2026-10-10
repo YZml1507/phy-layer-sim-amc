@@ -15,7 +15,7 @@ Python 或实验脚本即可复现。
 | 171/133 卷积码 d_free=10 | 04 | `pytest -k test_conv_code_dfree`（短输入全枚举） |
 | OFDM ICI 闭式 `P_ICI=1−|s_0|²≈(πε)²/3`（ε=0.192→−9.4dB） | 08 | `pytest -k test_ofdm_ici_closed_form` |
 | 相干带宽 B_c≈1/(2πσ_τ) ≫ 载波间隔 1/64（5~9 倍） | 05 | `pytest -k test_coherence_bandwidth` |
-| Ricean K 深衰落概率：K=0→9.5%、K=3→2.8%、K=10→0.1% | 05 | `pytest -k test_rician_k` |
+| Ricean K 深衰落概率：K=0→9.5%、K=3→2.8%、K=10→0.074% | 05 | `pytest -k test_rician_k` |
 | 自然二进制相邻电平错位均值 4/3、11/7（Gray=1 → BER +33%/+57%） | 02 | `pytest -k test_natural_binary_neighbor` |
 | 演示页 JS 链路与 Python 库是两套独立实现：纯 AWGN 实测贴理论式、severe+均衡 SER 27%→<0.5%、CFO 8e-3 毁链（SER≈0.75）、EVM≈10^(−SNR/20) | demo | `pytest -k test_demo_js`（CI 里 node 实跑真实 JS） |
 
@@ -25,7 +25,7 @@ Python 或实验脚本即可复现。
 |---|---|
 | RRC 收发级联=升余弦、抽样点 ISI<1e-4 | `pytest -k test_rrc_cascade_is_nyquist` |
 | 各调制仿真 BER 压理论曲线 | `pytest -k test_ber_matches_theory`（蒙特卡洛对拍） |
-| 软判决 Viterbi 优于硬判决（工作区 ~2dB） | `pytest -k test_soft_beats_hard` / `test_coding_gain` |
+| 软判决 Viterbi 优于硬判决(高 SNR 误码清零;dB 级增益未能可靠测出) | `pytest -k test_soft_beats_hard` / `test_coding_gain` |
 | 成型链路 BER 与理论一致 | `pytest -k test_shaped_ber` |
 | 突发链路多径+CFO 低误码 | `pytest -k test_burst_multipath_cfo` |
 | OFDM 干净信道回环零误符号 | `pytest -k test_loopback_clean` |

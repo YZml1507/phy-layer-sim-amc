@@ -106,6 +106,7 @@ canvas{width:100%;display:block;background:#0b0e13;border:1px solid var(--line2)
 <div class="card"><h3>星座图<span class="tag">接收端采样点</span></h3><p>灰点=理想星座，亮点=判决前采样，绿点=均衡后。拖 SNR 看点云散开；拖 CFO 看星座整体旋转成环；开多径看 ISI 拖尾，勾均衡看绿点收拢。</p><canvas id="cvConst" width="640" height="520"></canvas><div class="metrics"><span class="m">SER<b id="ser">—</b></span><span class="m">BER<b id="ber">—</b></span><span class="m">EVM<b id="evm">—</b></span></div></div>
 <div class="card"><h3>眼图<span class="tag">匹配滤波输出实部</span></h3><p>波形按 2 个符号周期切片叠画，中央红虚线=理想采样（判决）时刻。眼睛张开度=定时+噪声+ISI 余量：拖 β 看眼皮厚薄，加定时偏差看眼闭。</p><canvas id="cvEye" width="640" height="360"></canvas></div>
 <div class="card"><h3>BER 瀑布线<span class="tag">理论 vs 实测</span></h3><p>蓝线=该调制在纯 AWGN 下的理论 BER；红点=当前参数下 4096 符号实测（x 轴=Es/N0，同滑块）。<b>纯 AWGN 时红点应贴着线</b>（±蒙特卡洛抖动）；加损伤后点会离开线，虚线到曲线的距离即损伤代价，Δ 标注等效 SNR 代价（正=损失；负=优于理论，多径+均衡的分集增益偶尔出现）。0 错误时画空心下界标记（BER≲1/(N·k)，~63% 置信）。低 SNR 或高阶 QAM 下理论式本身是近邻近似（并集界），实测点略高于线为近似式固有误差，不是仿真错误。</p><canvas id="cvBer" width="680" height="400"></canvas></div>
+<div class="card"><h3>同步视图<span class="tag">Schmidl-Cox</span></h3><p>前导码为两段相同 PN 序列,相关度 M(d)=|P(d)|²/R²(d) 在包起点处出峰。绿虚线=真实包起点,红线=估计峰值;频偏由峰值处相位 ∠P 估计(单位 周/样点)。</p><canvas id="cvSync" width="640" height="300"></canvas><div class="metrics"><span class="m">定时 真/估<b id="syT">—</b></span><span class="m">误差<b id="syTe">—</b></span><span class="m">CFO 真/估<b id="syF">—</b></span><span class="m">误差<b id="syFe">—</b></span></div></div>
 <div class="card"><h3>多径冲激响应<span class="tag">|h[n]|</span></h3><p>当前信道抽头（单位功率归一）。多径越重、抽头越多，ISI 越狠，均衡越必要。</p><canvas id="cvChan" width="640" height="300"></canvas></div>
 </main>
 </div>
@@ -177,15 +178,19 @@ function axes(g,W,H,pad){g.strokeStyle="#21262d";g.lineWidth=1;g.beginPath();
   g.strokeStyle="#30363d";g.beginPath();g.moveTo(pad,H/2);g.lineTo(W-pad,H/2);
   g.moveTo(W/2,pad);g.lineTo(W/2,H-pad);g.stroke();}
 // ---------- 主仿真 ----------
-const NS=4096,SPS=4;
+const NS=4096,SPS=4,SL=12,PL=2*SL; // SL: 前导码半段符号数(重复两次 = Schmidl-Cox 结构)
+const PN=(()=>{let s=0x5a3c;return Array.from({length:SL},()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return (s>>>16)&63;});})();
 function simulate(p){
   const sch=modScheme(p.mod);
   const symIdx=new Int32Array(NS);
   for(let i=0;i<NS;i++)symIdx[i]=(rnd()*sch.M)|0;
   const syms=Array.from({length:NS},(_,i)=>sch.pts[symIdx[i]]);
+  // 前导码:确定性 PN 段重复两次(不消耗随机数,数据序列不变)
+  const pre=Array.from({length:PL},(_,k)=>sch.pts[PN[k%SL]%sch.M]);
+  const all=pre.concat(syms),T=all.length;
   // 上采样
-  const up={r:new Float64Array(NS*SPS),i:new Float64Array(NS*SPS)};
-  for(let i=0;i<NS;i++){up.r[i*SPS]=syms[i].r;up.i[i*SPS]=syms[i].i;}
+  const up={r:new Float64Array(T*SPS),i:new Float64Array(T*SPS)};
+  for(let i=0;i<T;i++){up.r[i*SPS]=all[i].r;up.i[i*SPS]=all[i].i;}
   const h=rrcTaps(p.beta,8,SPS);
   let tx=fir(up,h);
   // 多径：符号间隔抽头（相当于在 sps 间隔上卷积）
@@ -198,7 +203,10 @@ function simulate(p){
   for(let j=0;j<taps.length;j++){const off=j*SPS;
     for(let n=off;n<tx.r.length;n++){ch.r[n]+=taps[j].r*tx.r[n-off]-taps[j].i*tx.i[n-off];
       ch.i[n]+=taps[j].r*tx.i[n-off]+taps[j].i*tx.r[n-off];}}
-  let rx=ch;
+  // 真实定时偏差:包前置 tau 个零样点(接收端事先不知道包起点)
+  const tau=(rnd()*160)|0;
+  const rx={r:new Float64Array(ch.r.length+tau),i:new Float64Array(ch.r.length+tau)};
+  rx.r.set(ch.r,tau);rx.i.set(ch.i,tau);
   // CFO
   if(p.cfo>0){const w=2*Math.PI*p.cfo;
     for(let n=0;n<rx.r.length;n++){const c=Math.cos(w*n),s=Math.sin(w*n);
@@ -209,10 +217,10 @@ function simulate(p){
   for(let n=0;n<rx.r.length;n++){rx.r[n]+=gauss()*Math.sqrt(nVar/2);rx.i[n]+=gauss()*Math.sqrt(nVar/2);}
   // 匹配滤波 + 抽取（gd=len(h)-1）
   const mf=fir(rx,h);
-  const gd=h.length-1+p.dt; // 人为加定时偏差
+  const gd=tau+PL*SPS+h.length-1+p.dt; // 真实包起点 + 前导码长度 + 人为加定时偏差(BER 路径取真值,同步由下方视图单独估计)
   const dec=[];
   for(let i=0;i<NS;i++){const n=gd+i*SPS;if(n<mf.r.length)dec.push(C(mf.r[n],mf.i[n]));}
-  const eye={r:mf.r.slice(),i:mf.i.slice(),gd:h.length-1};
+  const eye={r:mf.r.slice(),i:mf.i.slice(),gd:tau+PL*SPS+h.length-1};
   // MMSE 均衡（符号率，用已知 taps）
   let eq=dec;
   if(p.eq&&taps.length>1){
@@ -235,7 +243,29 @@ function simulate(p){
     evm+=cabs2(C(z.r-s.r,z.i-s.i));
   }
   const nE=Math.min(decided.length,NS);
-  return{sch,syms,dec,eq,taps,eye,nE,ser:ser/nE,ber:ber/(nE*sch.k),evm:Math.sqrt(evm/nE)};
+  // Schmidl-Cox 同步:在接收样点上搜索定时(峰值)与 CFO(峰相位)
+  // 峰相对包起点有固定偏置(RRC 群时延 ≈ 16 样点),接收端用已知前导码的无噪声模板标定(cal)后扣除
+  const sc=scCorr(rx,SL*SPS);
+  const pw={r:new Float64Array(T*SPS),i:new Float64Array(T*SPS)};
+  for(let k=0;k<PL;k++){pw.r[k*SPS]=pre[k].r;pw.i[k*SPS]=pre[k].i;}
+  const cal=scCorr(fir(pw,h),SL*SPS).d;
+  return{sch,syms,dec,eq,taps,eye,nE,ser:ser/nE,ber:ber/(nE*sch.k),evm:Math.sqrt(evm/nE),
+    sync:{tau,cal,metric:sc.metric,peak:sc.d,dHat:sc.d-cal,cfoTrue:p.cfo,cfoHat:sc.cfo}};
+}
+// Schmidl-Cox 相关器:P(d)=Σ_m r[d+m]·conj(r[d+m+W]),M(d)=|P|²/R²,R=Σ|r[d+m+W]|²;
+// 峰值 d 为原始相关峰;频偏估计 = -∠P/(2πW)(cycles/sample,P 存的是共轭,无模糊范围 |f|<1/(2W))
+function scCorr(r,W){
+  const N=r.r.length,nd=N-2*W+1,metric=new Float64Array(nd),PH=new Float64Array(nd);
+  let bm=-1;
+  for(let d=0;d<nd;d++){let pr=0,pi=0,Ra=0,Rb=0;
+    for(let m=0;m<W;m++){const a=d+m,b=a+W;
+      pr+=r.r[a]*r.r[b]+r.i[a]*r.i[b];pi+=r.i[a]*r.r[b]-r.r[a]*r.i[b];
+      Ra+=r.r[a]*r.r[a]+r.i[a]*r.i[a];Rb+=r.r[b]*r.r[b]+r.i[b]*r.i[b];}
+    // M=|P|²/(Ra·Rb) ∈[0,1](Cauchy-Schwarz);只用后半能量会在噪声段爆掉
+    metric[d]=(pr*pr+pi*pi)/Math.max(Ra*Rb,1e-18);PH[d]=Math.atan2(pi,pr);bm=Math.max(bm,metric[d]);}
+  // 无噪时 M 在 W 点平台上为 1.0,取平台首点(容差 1e-9)以免浮点抖动漂移
+  let best=0;while(metric[best]<bm*(1-1e-9))best++;
+  return{metric,d:best,cfo:-PH[best]/(2*Math.PI*W)};
 }
 // MMSE 均衡（复数版）：w = (H^H H + σ²I)^{-1} H^H e_d，全延迟扫取残差最小
 function mmseEqC(x,taps,Lw,sig2){
@@ -353,6 +383,22 @@ function drawChan(res){
       g.fillStyle="#8b949e";g.font="11px 'JetBrains Mono',monospace";g.fillText("h"+j,x+2,H-pad+14);}
   });
 }
+function drawSync(res){ // 同步相关度 vs 样点偏移(仅画前 256 样点,包起点 ≤160)
+  draw(document.getElementById("cvSync"),(g,W,H)=>{
+    const pad=30,L=Math.min(res.sync.metric.length,256),m=res.sync.metric;
+    const xs=d=>pad+(W-2*pad)*d/(L-1),ys=v=>H-pad-(H-2*pad)*Math.min(Math.max(v,0),1);
+    axes(g,W,H,pad);
+    g.strokeStyle="#58a6ff";g.lineWidth=1.5;g.beginPath();
+    for(let d=0;d<L;d++)d?g.lineTo(xs(d),ys(m[d])):g.moveTo(xs(d),ys(m[d]));
+    g.stroke();
+    g.setLineDash([4,4]);g.strokeStyle="#3fb950";g.beginPath();   // 真值(绿虚线,原始坐标 = tau+cal)
+    g.moveTo(xs(res.sync.tau+res.sync.cal),pad);g.lineTo(xs(res.sync.tau+res.sync.cal),H-pad);g.stroke();
+    g.setLineDash([]);g.strokeStyle="#f85149";g.beginPath();       // 估计峰值(红实线,原始相关峰)
+    g.moveTo(xs(res.sync.peak),pad);g.lineTo(xs(res.sync.peak),H-pad);g.stroke();
+    g.fillStyle="#8b949e";g.font="10px 'JetBrains Mono',monospace";
+    g.fillText("0",pad,H-pad+14);g.fillText("样点偏移 d",W/2-30,H-6);g.fillText("1.0",2,pad+4);
+  });
+}
 function theoryBer(sch,ebn0db){
   const ebn0=Math.pow(10,ebn0db/10);
   if(sch.kind==="psk"){
@@ -456,7 +502,11 @@ function params(){
 function refresh(){
   seed=(Math.random()*1e9)|0;
   const p=params(),res=simulate(p);
-  drawConst(res,p);drawEye(res);drawBer(res,p);drawChan(res);
+  drawConst(res,p);drawEye(res);drawBer(res,p);drawChan(res);drawSync(res);
+  const sy=res.sync,f=v=>v.toFixed(5);
+  $("syT").textContent=sy.tau+" / "+sy.dHat;$("syTe").textContent=(sy.dHat-sy.tau)+" 样点";
+  // 注:dHat=峰值-标定偏置;真值与估计在同一坐标下比较
+  $("syF").textContent=f(sy.cfoTrue)+" / "+f(sy.cfoHat);$("syFe").textContent=f(sy.cfoHat-sy.cfoTrue);
   $("ser").textContent=res.ser>0?res.ser.toExponential(2):"<"+(1/res.nE).toExponential(1);
   $("ber").textContent=res.ber>0?res.ber.toExponential(2):"<"+(1/(res.nE*res.sch.k)).toExponential(1);
   $("evm").textContent=(res.evm*100).toFixed(1)+"%";
