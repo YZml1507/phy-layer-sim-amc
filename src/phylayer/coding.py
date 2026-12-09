@@ -8,6 +8,7 @@ trellis, free distance 10, soft-decision gain ~2 dB over hard.
 from __future__ import annotations
 
 import numpy as np
+from . import _fast
 
 _GENERATORS = (0o171, 0o133)  # rate 1/2, K=7
 _STATES = 64
@@ -97,14 +98,17 @@ def viterbi_decode(obs: np.ndarray, soft: bool = False) -> np.ndarray:
     metric[0] = 0.0
     # survivors[t][s] = winning predecessor of state s at step t
     survivors = np.zeros((n_steps, _STATES), dtype=np.int64)
-    prev0 = _PREV[:, 0]
-    prev1 = _PREV[:, 1]
-    for t in range(n_steps):
-        cand = metric[_PREV] + bm_all[t]  # (64, 2) add-compare-select
-        # Strict '>' picks predecessor 0 on ties (same as argmax / ascending scan).
-        take1 = cand[:, 1] > cand[:, 0]
-        metric = np.where(take1, cand[:, 1], cand[:, 0])
-        survivors[t] = np.where(take1, prev1, prev0)
+    if _fast.HAVE_NUMBA:
+        _fast._viterbi_forward(bm_all, _PREV, metric, survivors)
+    else:
+        prev0 = _PREV[:, 0]
+        prev1 = _PREV[:, 1]
+        for t in range(n_steps):
+            cand = metric[_PREV] + bm_all[t]  # (64, 2) add-compare-select
+            # Strict '>' picks predecessor 0 on ties (same as argmax / ascending scan).
+            take1 = cand[:, 1] > cand[:, 0]
+            metric = np.where(take1, cand[:, 1], cand[:, 0])
+            survivors[t] = np.where(take1, prev1, prev0)
 
     # traceback from state 0 (zero-tail guarantees it); the input bit that
     # produced a state is its MSB (state = (b<<5) | (prev>>1))
