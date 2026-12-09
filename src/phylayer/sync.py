@@ -79,18 +79,23 @@ def locate_preamble(
         return np.abs(full[L - 1 : L - 1 + (win.size - L + 1)])
 
     best = (-1.0, 0)
+    corr_cache: dict[int, np.ndarray] = {}
     for tau in range(sps):
         zd = z[gd + tau :: sps]
         win = zd[lo : lo + width]
         if win.size < L:
             continue
-        peak = float(_corr(win).max())
+        ac = _corr(win)
+        corr_cache[tau] = ac
+        peak = float(ac.max())
         if peak > best[0]:
             best = (peak, tau)
     tau = best[1]
     zd = z[gd + tau :: sps]
     win = zd[lo : lo + width]
-    ac = _corr(win)
+    ac = corr_cache.get(tau)
+    if ac is None:
+        ac = _corr(win)
     ip = int(np.argmax(ac))
     thr = thr_ratio * ac[ip]
     first, miss = ip, 0
