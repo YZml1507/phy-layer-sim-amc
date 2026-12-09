@@ -50,6 +50,7 @@ class Modem:
         # natural index of the level, i.e. level = 2n - (m-1).
         self._levels = 2 * np.arange(self._m_pam) - (self._m_pam - 1)
         self._levels_f = [float(v) for v in self._levels]  # scalar fast path
+        self._levels_tail = self._levels_f[1:]
         # Normalize: E[|s|^2] = 1. For M>4 square QAM, E[I^2]=E[Q^2]=(m^2-1)/3.
         axis_energy = (self._m_pam**2 - 1) / 3.0
         self._scale = 1.0 / np.sqrt(2.0 * axis_energy) if order > 2 else 1.0
@@ -128,14 +129,25 @@ class Modem:
         """
         if self.order == 2:
             return 1.0 if z.real > 0 else -1.0
-        re = self._nearest_level(z.real / self._scale)
-        im = self._nearest_level(z.imag / self._scale)
-        return complex(re * self._scale, im * self._scale)
+        scale = self._scale
+        vr = z.real / scale
+        vi = z.imag / scale
+        br = bi = self._levels_f[0]
+        dr = abs(vr - br)
+        di = abs(vi - bi)
+        for lv in self._levels_tail:
+            d = abs(vr - lv)
+            if d < dr:
+                dr, br = d, lv
+            d = abs(vi - lv)
+            if d < di:
+                di, bi = d, lv
+        return complex(br * scale, bi * scale)
 
     def _nearest_level(self, v: float) -> float:
         best = self._levels_f[0]
         best_d = abs(v - best)
-        for lv in self._levels_f[1:]:
+        for lv in self._levels_tail:
             d = abs(v - lv)
             if d < best_d:  # strict '<' keeps the first minimum, like argmin
                 best_d = d

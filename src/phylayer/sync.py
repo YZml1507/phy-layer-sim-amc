@@ -176,15 +176,16 @@ def decision_directed_phase(
     # Output keeps the input's complex dtype (e.g. complex64); real input is
     # promoted to complex128 instead of silently dropping the imaginary part.
     out_dtype = syms.dtype if np.iscomplexobj(syms) else np.dtype(complex)
-    n = syms.size
-    out = np.empty(n, dtype=complex)
-    track = np.empty(n)
+    out_vals = []
+    track_vals = []
     phase = 0.0
-    for i, s in enumerate(syms.tolist()):
+    for s in syms.tolist():
         z = complex(s) * cmath.exp(-1j * phase)
         d = complex(decide(z))
         err = cmath.phase(z * d.conjugate())  # residual phase of this symbol
         phase += alpha * err
-        out[i] = z
-        track[i] = phase
-    return out.astype(out_dtype, copy=False), track
+        out_vals.append(z)
+        track_vals.append(phase)
+    out = np.array(out_vals, dtype=complex).astype(out_dtype, copy=False)
+    track = np.array(track_vals, dtype=float)
+    return out, track
