@@ -11,6 +11,7 @@ from __future__ import annotations
 import cmath
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 
 def zc_sequence(length: int, root: int = 25) -> np.ndarray:
@@ -43,7 +44,13 @@ def frame_detect(rx: np.ndarray, preamble_waveform: np.ndarray) -> tuple[int, np
     the (symbol-rate) channel estimate, so the plain correlation peak with a
     non-negative clamp is sufficient here.
     """
-    corr = np.convolve(rx, np.conj(preamble_waveform[::-1]))
+    kernel = np.conj(preamble_waveform[::-1])
+    out_dtype = np.result_type(rx, kernel)
+    use_fft = out_dtype in (np.float64, np.complex128) and rx.size * kernel.size >= (1 << 16)
+    if use_fft:
+        corr = fftconvolve(rx, kernel, mode="full").astype(out_dtype, copy=False)
+    else:
+        corr = np.convolve(rx, kernel)
     start = int(np.argmax(np.abs(corr))) - (preamble_waveform.size - 1)
     return max(start, 0), corr
 
