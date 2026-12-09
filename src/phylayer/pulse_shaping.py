@@ -19,7 +19,7 @@ def rrc_taps(beta: float, span: int, sps: int) -> np.ndarray:
     Parameters
     ----------
     beta : roll-off factor in (0, 1].
-    span : filter length in symbols (odd recommended).
+    span : filter length in symbols (must be odd).
     sps  : samples per symbol.
 
     Returns unit-energy taps so that ``conv(h, h)`` peaks at 1 at its center.

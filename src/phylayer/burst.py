@@ -106,7 +106,6 @@ def rx_burst(
     n_pre = tx.short_syms.size + tx.long_syms.size
     frame_syms_rx = ext[d0 : d0 + n_pre + tx.payload_syms.size + eq_len]
     short_rx = frame_syms_rx[: tx.short_syms.size]
-    pay_rx = frame_syms_rx[n_pre :][: tx.payload_syms.size]
 
     # CFO from short-preamble halves (rotation per symbol / sps -> cycles/sample)
     half_syms = tx.short_syms.size // 2

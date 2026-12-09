@@ -143,17 +143,6 @@ class Modem:
             if d < di:
                 di, bi = d, lv
         return complex(br * scale, bi * scale)
-
-    def _nearest_level(self, v: float) -> float:
-        best = self._levels_f[0]
-        best_d = abs(v - best)
-        for lv in self._levels_tail:
-            d = abs(v - lv)
-            if d < best_d:  # strict '<' keeps the first minimum, like argmin
-                best_d = d
-                best = lv
-        return best
-
     def demodulate_llr(self, symbols: np.ndarray, noise_var: float) -> np.ndarray:
         """Exact per-bit log-likelihood ratios (positive LLR => bit = 0).
 
