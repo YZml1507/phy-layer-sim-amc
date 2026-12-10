@@ -1,9 +1,8 @@
 """Optional Numba kernels.
 
-Only the Viterbi add-compare-select loop is accelerated here. The
-decision_directed_phase loop is intentionally left on its existing
-pure-Python/NumPy path: its decision device is an arbitrary Python callable
-and its cmath/libm arithmetic cannot be guaranteed bit-exact under Numba.
+The Viterbi add-compare-select loop and the Modem decision-directed phase
+loop have optional Numba kernels; sync.py keeps the pure-Python/NumPy path as
+the default when Numba is missing or ``PHYLAYER_NO_NUMBA=1`` is set.
 """
 
 from __future__ import annotations
@@ -45,3 +44,35 @@ def _viterbi_forward(bm, prev, init_metric, survivors):
                 survivors[t, s] = prev[s, 0]
         for s in range(64):
             metric[s] = next_metric[s]
+
+
+@njit(cache=True)
+def _decision_directed_phase_kernel(syms, alpha, scale, levels, out, track):
+    n_levels = levels.size
+    phase = 0.0
+    for i in range(syms.size):
+        z = syms[i] * np.exp(-1j * phase)
+
+        vr = z.real / scale
+        dr = levels[0]
+        best_r = abs(vr - dr)
+        for k in range(1, n_levels):
+            d = abs(vr - levels[k])
+            if d < best_r:
+                best_r = d
+                dr = levels[k]
+
+        vi = z.imag / scale
+        di = levels[0]
+        best_i = abs(vi - di)
+        for k in range(1, n_levels):
+            d = abs(vi - levels[k])
+            if d < best_i:
+                best_i = d
+                di = levels[k]
+
+        w = z * (dr - 1j * di)
+        err = np.arctan2(w.imag, w.real)
+        phase += alpha * err
+        out[i] = z
+        track[i] = phase

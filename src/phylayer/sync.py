@@ -13,6 +13,8 @@ import cmath
 import numpy as np
 from scipy.signal import fftconvolve
 
+from ._fast import HAVE_NUMBA, _decision_directed_phase_kernel
+
 
 def zc_sequence(length: int, root: int = 25) -> np.ndarray:
     """Zadoff-Chu sequence: flat spectrum + perfect periodic autocorrelation.
@@ -192,9 +194,34 @@ def decision_directed_phase(
         def decide(z):
             return np.asarray(decide_fn(z)).ravel()[0]
 
+    modem_fast = (
+        owner is not None
+        and getattr(decide_fn, "__name__", "") == "nearest"
+        and hasattr(owner, "_nearest_scalar")
+    )
+
     # Output keeps the input's complex dtype (e.g. complex64); real input is
     # promoted to complex128 instead of silently dropping the imaginary part.
     out_dtype = syms.dtype if np.iscomplexobj(syms) else np.dtype(complex)
+    if (
+        HAVE_NUMBA
+        and modem_fast
+        and hasattr(owner, "_scale")
+        and hasattr(owner, "_levels_f")
+        and int(owner.order) > 2
+    ):
+        out_c = np.empty(syms.size, dtype=complex)
+        track = np.empty(syms.size, dtype=float)
+        _decision_directed_phase_kernel(
+            syms,
+            float(alpha),
+            float(owner._scale),
+            np.ascontiguousarray(owner._levels_f, dtype=np.float64),
+            out_c,
+            track,
+        )
+        return out_c.astype(out_dtype, copy=False), track
+
     out_vals = []
     track_vals = []
     phase = 0.0
