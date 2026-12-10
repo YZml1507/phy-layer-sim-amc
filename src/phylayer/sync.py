@@ -208,3 +208,76 @@ def decision_directed_phase(
     out = np.array(out_vals, dtype=complex).astype(out_dtype, copy=False)
     track = np.array(track_vals, dtype=float)
     return out, track
+
+
+def decision_directed_phase_batched(
+    syms_2d: np.ndarray, decide_fn, alpha: float = 0.15
+) -> tuple[np.ndarray, np.ndarray]:
+    """Batched decision-directed phase tracking (one burst per row).
+
+    The feedback loop stays sequential in time, but every step works on all
+    bursts at once with shape ``(B,)`` arrays. Decisions, arithmetic, and
+    dtype handling mirror :func:`decision_directed_phase` element-for-element.
+    """
+    syms = np.asarray(syms_2d)
+    if syms.ndim != 2:
+        raise ValueError("syms_2d must be 2-D with shape (B, N)")
+    n_bursts, n_syms = syms.shape
+    work = syms.astype(np.complex128, copy=False)
+    out_dtype = syms.dtype if np.iscomplexobj(syms) else np.dtype(complex)
+
+    owner = getattr(decide_fn, "__self__", None)
+    if (
+        owner is not None
+        and getattr(decide_fn, "__name__", "") == "nearest"
+        and hasattr(owner, "_nearest_scalar")
+    ):
+        scale = owner._scale
+        if owner.order == 2:
+            def decide_vec(z: np.ndarray) -> np.ndarray:
+                d = np.empty(z.shape, dtype=np.complex128)
+                d.real = np.where(z.real > 0, 1.0, -1.0)
+                d.imag = 0.0
+                return d
+        else:
+            first_level = owner._levels_f[0]
+            tail_levels = owner._levels_tail
+
+            def decide_vec(z: np.ndarray) -> np.ndarray:
+                vr = z.real / scale
+                vi = z.imag / scale
+                br = np.full(z.shape, first_level, dtype=np.float64)
+                bi = br.copy()
+                dr = np.abs(vr - br)
+                di = np.abs(vi - bi)
+                for lv in tail_levels:
+                    d = np.abs(vr - lv)
+                    take = d < dr
+                    dr = np.where(take, d, dr)
+                    br = np.where(take, lv, br)
+                    d = np.abs(vi - lv)
+                    take = d < di
+                    di = np.where(take, d, di)
+                    bi = np.where(take, lv, bi)
+                d = np.empty(z.shape, dtype=np.complex128)
+                d.real = br * scale
+                d.imag = bi * scale
+                return d
+    else:
+        def decide_vec(z: np.ndarray) -> np.ndarray:
+            return np.array(
+                [complex(np.asarray(decide_fn(v)).ravel()[0]) for v in z.tolist()],
+                dtype=np.complex128,
+            )
+
+    out = np.empty((n_bursts, n_syms), dtype=out_dtype)
+    track = np.empty((n_bursts, n_syms), dtype=float)
+    phase = np.zeros(n_bursts, dtype=float)
+    for i in range(n_syms):
+        z = work[:, i] * np.exp(-1j * phase)
+        d = decide_vec(z)
+        err = np.angle(z * np.conj(d))
+        phase += alpha * err
+        out[:, i] = z
+        track[:, i] = phase
+    return out, track

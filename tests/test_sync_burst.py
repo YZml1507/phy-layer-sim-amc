@@ -13,6 +13,8 @@ from phylayer.channels import (
 from phylayer.modulation import Modem, ber
 from phylayer.pulse_shaping import fir_filter, upsample
 from phylayer.sync import (
+    decision_directed_phase,
+    decision_directed_phase_batched,
     estimate_cfo,
     estimate_channel_ls,
     frame_detect,
@@ -92,3 +94,28 @@ def test_cfo_hat_reported():
     y = carrier_offset(tx.waveform, cfo_true)
     rx = rx_burst(y, tx, m, decode=False)
     assert rx.cfo_hat == pytest.approx(cfo_true, abs=2e-4)
+
+
+def test_batched_phase_matches_scalar():
+    """Batched tracking must reproduce the sequential loop for each burst."""
+    rng = np.random.default_rng(11)
+    n_bursts, n_syms = 8, 256
+    for order in (4, 16):
+        m = Modem(order)
+        constellation = m.constellation
+        clean = constellation[rng.integers(0, constellation.size, size=(n_bursts, n_syms))]
+        rotation = np.exp(1j * rng.uniform(-0.4, 0.4, size=(n_bursts, n_syms)))
+        noise = 0.15 * (
+            rng.standard_normal((n_bursts, n_syms))
+            + 1j * rng.standard_normal((n_bursts, n_syms))
+        )
+        syms = clean * rotation + noise
+        for dtype in (np.complex64, np.complex128):
+            bursts = syms.astype(dtype)
+            out_b, track_b = decision_directed_phase_batched(bursts, m.nearest)
+            assert out_b.shape == bursts.shape
+            assert track_b.shape == bursts.shape
+            for k in range(n_bursts):
+                out_s, track_s = decision_directed_phase(bursts[k], m.nearest)
+                assert np.array_equal(out_b[k], out_s)
+                assert np.array_equal(track_b[k], track_s)
