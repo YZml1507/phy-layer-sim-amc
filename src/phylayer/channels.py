@@ -55,6 +55,8 @@ def rician_taps(
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
     """Rician multipath: deterministic LOS tap plus Rayleigh scatterers."""
+    if n_taps < 1:
+        raise ValueError(f"n_taps must be >= 1, got {n_taps}")
     rng = rng or np.random.default_rng()
     k = 10.0 ** (k_factor_db / 10.0)
     scatter = rayleigh_taps(n_taps, decay_db, rng)
@@ -76,6 +78,8 @@ def multipath_symbol(x: np.ndarray, taps: np.ndarray, sps: int) -> np.ndarray:
     Equivalent TDL models (3GPP EPA/EVA/ETU style) space taps on the symbol
     grid, which is what the receiver's symbol-rate channel estimate sees.
     """
+    if np.asarray(taps).size == 0:
+        raise ValueError("taps must be non-empty")
     T = np.zeros((taps.size - 1) * sps + 1, dtype=complex)
     T[::sps] = taps
     return np.convolve(np.asarray(x), T)
@@ -114,6 +118,8 @@ def sample_delay(x: np.ndarray, delay: float) -> np.ndarray:
     large delays prefer integer shifts instead.
     """
     x = np.asarray(x)
+    if x.size == 0:
+        raise ValueError("input array must be non-empty")
     n = x.size
     X = np.fft.fft(x)
     k = np.fft.fftfreq(n)

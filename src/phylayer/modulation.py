@@ -150,6 +150,8 @@ class Modem:
         a 1-D PAM computation — no 2-D sum over the whole constellation.
         ``noise_var`` is the complex noise variance E[|n|^2].
         """
+        if noise_var <= 0:
+            raise ValueError(f"noise_var must be positive, got {noise_var}")
         symbols = np.asarray(symbols).ravel()
         if self.order == 2:
             # bit 0 -> s=-1, bit 1 -> s=+1; LLR(+=>0) = -4 Re(y)/E|n|^2
@@ -171,6 +173,8 @@ class Modem:
         return self._llr_masks[width]
 
     def _axis_llr(self, x: np.ndarray, noise_var: float, width: int) -> np.ndarray:
+        if noise_var <= 0:
+            raise ValueError(f"noise_var must be positive, got {noise_var}")
         v = x / self._scale
         # distance^2 from v to each PAM level: (n, m_pam)
         d2 = (v[:, None] - self._levels[None, :]) ** 2
@@ -219,6 +223,8 @@ def ber(tx_bits: np.ndarray, rx_bits: np.ndarray) -> float:
     """Bit error rate of two equal-length bit arrays."""
     tx_bits = np.asarray(tx_bits).ravel()
     rx_bits = np.asarray(rx_bits).ravel()
+    if tx_bits.size == 0:
+        raise ValueError("bit arrays must be non-empty")
     if tx_bits.size != rx_bits.size:
         raise ValueError("bit arrays must have equal length")
     return float(np.mean(tx_bits != rx_bits))
