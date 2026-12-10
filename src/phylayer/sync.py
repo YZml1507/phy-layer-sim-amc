@@ -32,6 +32,8 @@ def make_preamble(short_len: int = 64, long_len: int = 64) -> tuple[np.ndarray, 
     ZC sequence for fine symbol alignment and channel estimation — a single
     sequence has an unambiguous correlation peak, unlike repeated halves.
     """
+    if short_len < 2:
+        raise ValueError("short_len must be at least 2 to produce a non-empty preamble")
     half = zc_sequence(short_len // 2)
     return np.concatenate([half, half]), zc_sequence(long_len)
 
@@ -44,6 +46,10 @@ def frame_detect(rx: np.ndarray, preamble_waveform: np.ndarray) -> tuple[int, np
     the (symbol-rate) channel estimate, so the plain correlation peak with a
     non-negative clamp is sufficient here.
     """
+    if np.asarray(rx).size == 0:
+        raise ValueError("rx must not be empty")
+    if np.asarray(preamble_waveform).size == 0:
+        raise ValueError("preamble_waveform must not be empty")
     kernel = np.conj(preamble_waveform[::-1])
     out_dtype = np.result_type(rx, kernel)
     use_fft = out_dtype in (np.float64, np.complex128) and rx.size * kernel.size >= (1 << 16)
@@ -78,6 +84,10 @@ def locate_preamble(
     lo = max(offset_syms - margin_syms, 0)
     width = preamble_syms.size + 2 * margin_syms
     L = preamble_syms.size
+    if preamble_syms.size == 0:
+        raise ValueError("preamble_syms must not be empty")
+    if not any(z[gd + tau :: sps][lo : lo + width].size >= L for tau in range(sps)):
+        raise ValueError("z is too short: correlation would be empty")
 
     def _corr(win: np.ndarray) -> np.ndarray:
         """|corr| restricted to full-overlap alignments: index maps to the
@@ -125,6 +135,10 @@ def estimate_cfo(rx_preamble_syms: np.ndarray, half_syms: int, sps: int = 1) -> 
     is the half-preamble length in symbols. Returns normalized CFO in
     cycles/sample (divide the per-symbol rotation by ``sps``).
     """
+    if np.asarray(rx_preamble_syms).size == 0:
+        raise ValueError("rx_preamble_syms must not be empty")
+    if half_syms <= 0:
+        raise ValueError("half_syms must be positive")
     rx_preamble_syms = np.asarray(rx_preamble_syms)
     y1 = rx_preamble_syms[:half_syms]
     y2 = rx_preamble_syms[half_syms : 2 * half_syms]
