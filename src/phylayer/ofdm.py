@@ -154,8 +154,7 @@ def estimate_cfo_from_halves(rx: np.ndarray, start: int, n: int, sps: int = 1) -
     return dphi / (2 * np.pi * L * sps)
 
 
-def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx, modem,
-            n_chan_taps: int = 16) -> dict:
+def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx) -> dict:
     """Full OFDM receiver. Returns dict with bits-ready payload symbols,
     channel estimate H, CFO, and frame start index.
 

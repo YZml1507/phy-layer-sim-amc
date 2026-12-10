@@ -53,7 +53,7 @@ def test_cfo_estimator():
 
 def test_loopback_clean():
     _r, m, syms, tx = _make()
-    rx = ofdm_rx(tx.waveform, tx, m)
+    rx = ofdm_rx(tx.waveform, tx)
     d = np.abs(rx["eq_syms"] - syms)
     assert (d > 0.3).mean() < 0.01
 
@@ -68,7 +68,7 @@ def test_multipath_cfo_awgn():
     y = multipath(tx.waveform, taps)
     y = carrier_offset(y, 3e-3)
     y = awgn(y, 20.0, r)
-    rx = ofdm_rx(y, tx, m)
+    rx = ofdm_rx(y, tx)
     assert abs(rx["cfo"] - 3e-3) < 8e-4
     got = m.demodulate(rx["eq_syms"])
     ref = m.demodulate(syms[: rx["eq_syms"].size])
@@ -84,7 +84,7 @@ def test_deep_fade_not_total_failure():
     taps[7] = -0.6
     taps[11] = 0.3 + 0.2j
     y = awgn(multipath(tx.waveform, taps), 15.0, r)
-    rx = ofdm_rx(y, tx, m)
+    rx = ofdm_rx(y, tx)
     got = m.demodulate(rx["eq_syms"])
     ref = m.demodulate(syms[: rx["eq_syms"].size])
     assert (got != ref).mean() < 0.10

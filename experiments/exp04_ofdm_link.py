@@ -54,7 +54,7 @@ def _ofdm(snr_db, seed):
     y = multipath(tx.waveform, taps)
     y = carrier_offset(y, CFO)
     y = awgn(y, snr_db, r)
-    rx = ofdm_rx(y, tx, m)
+    rx = ofdm_rx(y, tx)
     got = m.demodulate(rx["eq_syms"])
     return ber(m.demodulate(syms[: rx["eq_syms"].size]), got)
 
@@ -86,7 +86,7 @@ def main():
     tx = ofdm_tx(syms, cfg, r)
     taps = rayleigh_taps(9, decay_db=14, rng=r)
     y = awgn(carrier_offset(multipath(tx.waveform, taps), CFO), 18.0, r)
-    rx = ofdm_rx(y, tx, m)
+    rx = ofdm_rx(y, tx)
 
     fig, axes = plt.subplots(1, 3, figsize=(14, 4.2))
     M, _ = schmidl_cox(y, cfg.n_fft)

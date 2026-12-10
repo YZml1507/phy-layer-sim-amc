@@ -153,13 +153,6 @@ def derotate_syms(syms: np.ndarray, cfo_norm: float, sps: int) -> np.ndarray:
     return syms * np.exp(-2j * np.pi * cfo_norm * sps * n)
 
 
-def derotate(x: np.ndarray, cfo_norm: float, start: int = 0) -> np.ndarray:
-    """Remove a normalized CFO (cycles/sample) starting at sample ``start``."""
-    x = np.asarray(x)
-    n = np.arange(x.size)
-    return x * np.exp(-2j * np.pi * cfo_norm * n)
-
-
 def estimate_channel_ls(
     rx_preamble_syms: np.ndarray, preamble_syms: np.ndarray, n_taps: int
 ) -> np.ndarray:
