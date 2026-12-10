@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import numpy as np
 
+_DEFAULT_RNG = np.random.default_rng(0)  # Seeded so bare calls are reproducible.
+
 
 def snr_for_waveform(esn0_db: float, sps: int) -> float:
     """Convert symbol Es/N0 (dB) to the per-sample SNR of an upsampled waveform.
@@ -22,7 +24,8 @@ def snr_for_waveform(esn0_db: float, sps: int) -> float:
 
 def awgn(x: np.ndarray, snr_db: float, rng: np.random.Generator | None = None) -> np.ndarray:
     """Add complex AWGN so that ``E|x|^2 / sigma^2 = snr_db`` on the input array."""
-    rng = rng or np.random.default_rng()
+    if rng is None:
+        rng = _DEFAULT_RNG
     x = np.asarray(x)
     power = float(np.mean(np.abs(x) ** 2))
     scale = np.sqrt(power / (10.0 ** (snr_db / 10.0)) / 2.0)
@@ -41,7 +44,8 @@ def rayleigh_taps(n_taps: int, decay_db: float = 20.0, rng: np.random.Generator 
     the first — a discrete counterpart of a power-delay profile like the
     3GPP EPA/EVA models.
     """
-    rng = rng or np.random.default_rng()
+    if rng is None:
+        rng = _DEFAULT_RNG
     powers = np.exp(-np.arange(n_taps) * np.log(10.0) * decay_db / 10.0 / n_taps)
     powers /= powers.sum()
     taps = np.sqrt(powers / 2.0) * (
@@ -57,7 +61,8 @@ def rician_taps(
     """Rician multipath: deterministic LOS tap plus Rayleigh scatterers."""
     if n_taps < 1:
         raise ValueError(f"n_taps must be >= 1, got {n_taps}")
-    rng = rng or np.random.default_rng()
+    if rng is None:
+        rng = _DEFAULT_RNG
     k = 10.0 ** (k_factor_db / 10.0)
     scatter = rayleigh_taps(n_taps, decay_db, rng)
     total = np.sum(np.abs(scatter) ** 2)
@@ -104,7 +109,8 @@ def phase_noise(
 
     ``level_db`` is the per-sample phase increment variance in dB(rad^2).
     """
-    rng = rng or np.random.default_rng()
+    if rng is None:
+        rng = _DEFAULT_RNG
     x = np.asarray(x)
     sigma = np.sqrt(10.0 ** (level_db / 10.0))
     phase = np.cumsum(rng.standard_normal(x.size) * sigma)
