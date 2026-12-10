@@ -51,6 +51,8 @@ def _pn_sequence(n: int, rng: np.random.Generator | None = None) -> np.ndarray:
 def sync_preamble(cfg: OFDMConfig, rng: np.random.Generator | None = None) -> np.ndarray:
     """S&C preamble: even carriers carry a PN BPSK pattern -> two identical
     halves in the time domain."""
+    if cfg.n_fft < 2 or cfg.n_fft % 2 != 0:
+        raise ValueError(f"cfg.n_fft must be even and >= 2, got {cfg.n_fft}")
     X = np.zeros(cfg.n_fft, dtype=complex)
     X[::2] = _pn_sequence(cfg.n_fft // 2, rng) * np.sqrt(2.0)
     x = np.fft.ifft(X) * np.sqrt(cfg.n_fft)
@@ -139,9 +141,15 @@ def schmidl_cox(rx: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
 
 def estimate_cfo_from_halves(rx: np.ndarray, start: int, n: int, sps: int = 1) -> float:
     """CFO (cycles/sample) from the two identical halves at ``start``."""
+    if n < 2:
+        raise ValueError(f"n must be at least 2 to form two halves, got {n}")
     L = n // 2
     a = rx[start : start + L]
     b = rx[start + L : start + 2 * L]
+    if len(a) != L or len(b) != L:
+        raise ValueError(
+            f"rx is too short at start={start} to form two halves of length {L}"
+        )
     dphi = np.angle(np.vdot(a, b))
     return dphi / (2 * np.pi * L * sps)
 
@@ -156,6 +164,11 @@ def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx, modem,
     plateau should call ``schmidl_cox(rx_waveform, cfg.n_fft)`` directly."""
     cfg = tx.cfg
     rx_waveform = np.asarray(rx_waveform)
+    if rx_waveform.size < tx.preamble.size:
+        raise ValueError(
+            f"rx_waveform has {rx_waveform.size} samples, shorter than the "
+            f"preamble ({tx.preamble.size} samples)"
+        )
     # Timing: matched-filter against the KNOWN preamble waveform, then walk
     # back from the peak to the first-path arrival (threshold 0.3) — same
     # trick as the single-carrier burst receiver.
@@ -212,6 +225,11 @@ def ofdm_rx(rx_waveform: np.ndarray, tx: OFDMTx, modem,
         pilot_est = Xd[:, cfg.pilot_carriers] / tx.data_pilots
         cpe = np.angle(np.sum(pilot_est * pilots_H, axis=1))
         Xd = Xd * np.exp(-1j * cpe)[:, None]
+        if np.any(H_full[cfg.data_carriers] == 0):
+            raise ValueError(
+                "H_full[data_carriers] has an exact zero channel estimate; "
+                "cannot equalize"
+            )
         eq_syms = (Xd[:, cfg.data_carriers] / H_full[cfg.data_carriers]).ravel()
     else:
         eq_syms = np.empty(0, dtype=complex)
