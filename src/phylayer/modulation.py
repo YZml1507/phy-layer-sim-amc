@@ -155,7 +155,7 @@ class Modem:
         symbols = np.asarray(symbols).ravel()
         if self.order == 2:
             # bit 0 -> s=-1, bit 1 -> s=+1; LLR(+=>0) = -4 Re(y)/E|n|^2
-            return (-4.0 * symbols.real / noise_var).astype(np.float64)
+            return (-4.0 * symbols.real.astype(np.float64) / noise_var).astype(np.float64)
         half = self.bits_per_symbol // 2
         i_llr = self._axis_llr(symbols.real, noise_var, half)
         q_llr = self._axis_llr(symbols.imag, noise_var, half)
