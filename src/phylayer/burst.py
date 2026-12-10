@@ -130,7 +130,12 @@ def rx_burst(
 
     w, delay = mmse_equalizer_taps(chan, eq_len, noise_var)
     eq = apply_equalizer(pay_rx, w, delay)[: tx.payload_syms.size]
-    eq *= np.sqrt(1.0 / np.mean(np.abs(eq) ** 2) + 0.0)
+    eq_power = float(np.mean(np.abs(eq) ** 2))
+    if eq_power == 0.0:
+        raise ValueError(
+            "equalizer output power is exactly zero; cannot normalize an all-zero equalizer output"
+        )
+    eq *= np.sqrt(1.0 / eq_power + 0.0)
 
     eq_pc, track = decision_directed_phase(eq, modem.nearest)
 
