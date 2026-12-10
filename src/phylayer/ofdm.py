@@ -131,10 +131,12 @@ def schmidl_cox(rx: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     # (even negative) R and blow up M.
     # P(d) = sum_k conj(rx[d+k]) * rx[d+L+k]  (vdot conjugates the first arg)
     prod = np.conj(rx[:-L]) * rx[L:]
-    P = sliding_window_view(prod, L).sum(axis=1)[: d.size]
+    acc_p = np.complex128 if np.iscomplexobj(prod) else np.float64
+    P = sliding_window_view(prod, L).sum(axis=1, dtype=acc_p).astype(prod.dtype)[: d.size]
     # R(d) = sum_k |rx[d+L+k]|^2 over k in [0, L)
     pw = np.abs(rx[L:]) ** 2
-    R = sliding_window_view(pw, L).sum(axis=1)[: d.size]
+    R = sliding_window_view(pw, L).sum(axis=1, dtype=np.float64)
+    R = R.astype(pw.dtype)[: d.size]
     M = np.abs(P) ** 2 / np.maximum(R, 1e-12) ** 2
     return M, d
 
